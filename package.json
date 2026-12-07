@@ -1,10 +1,10 @@
 {
-  "name": "security-agent-property-registry",
-  "version": "0.1.0",
-  "description": "First-principles P=NP-resistant private property rights registry using QRNG/TRNG One-Time Pads, Wegman-Carter MACs, Shamir Secret Sharing, IT-BFT custodians, and an optional Granny-friendly Personal Security Agent.",
+  "name": "security-agent",
+  "version": "1.0.0",
+  "description": "Umbrella workspace composing sovereign-deed-core, sovereign-deed-agent, and sovereign-deed-demo as modular Git submodules.",
   "type": "module",
   "scripts": {
-    "start": "node server.js",
-    "test": "node --test test/protocol.test.js"
+    "start": "node packages/demo/server.js",
+    "test": "npm --prefix packages/core test && npm --prefix packages/agent test"
   }
 }
