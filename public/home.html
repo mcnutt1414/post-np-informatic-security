@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Home &amp; Deeds — Sovereign Deed</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="container">
+    <div id="app-shell"></div>
+
+    <div id="pendingContainer"></div>
+
+    <div class="card">
+      <h2>
+        <span>Live Protocol Execution Flow</span>
+        <span id="flowStatusBadge" class="badge cyan">IDLE — READY FOR COMMAND</span>
+      </h2>
+      <div class="canvas-wrap">
+        <canvas id="transferFlowCanvas" height="150"></canvas>
+      </div>
+      <div class="muted" style="margin-top:8px;">
+        Sell a property or test an unauthorized transfer below to watch 1 OTP burn into 5 independent OTP-encrypted envelopes, verify across all 5 vaults, and atomically rotate ownership.
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>
+        <span>Registered Property Deeds &amp; Transferability</span>
+        <span class="badge" id="propCountBadge"></span>
+      </h2>
+      <div id="propertiesList"></div>
+
+      <details style="margin-top: 10px;">
+        <summary class="muted" style="cursor:pointer;">+ Register a new property deed</summary>
+        <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:10px;">
+          <input id="mintTitle" placeholder="e.g. Lake Tahoe Cabin" style="flex:1; min-width:170px;" />
+          <input id="mintValue" type="number" placeholder="Value USD" value="450000" style="width:120px;" />
+          <input id="mintLocation" placeholder="Location" value="Tahoe, CA" style="width:130px;" />
+          <button class="btn-primary" onclick="mintProperty()">Register Deed</button>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <script src="/shared.js"></script>
+  <script>
+    let flowAnim = { active: false, progress: 0, outcome: "SUCCESS" };
+
+    function triggerFlowAnim(outcome, label) {
+      flowAnim = { active: true, progress: 0, outcome };
+      const badge = document.getElementById("flowStatusBadge");
+      badge.textContent = label;
+      badge.className = "badge " + (outcome === "BLOCKED" ? "red" : outcome === "TIMELOCK" ? "amber" : "green");
+    }
+
+    async function autoDefend() {
+      const res = await SD.api("/api/agent/auto-defend", {});
+      SD.showToast(res.summary || res.error);
+    }
+
+    async function mintProperty() {
+      const title = document.getElementById("mintTitle").value.trim();
+      const valuationUsd = Number(document.getElementById("mintValue").value || 250000);
+      const location = document.getElementById("mintLocation").value.trim() || "United States";
+      if (!title) return SD.showToast("Enter a property title first.");
+      await SD.api("/api/property/mint", { title, valuationUsd, location, ownerId: SD.activeUserId });
+      document.getElementById("mintTitle").value = "";
+      SD.showToast(`Registered "${title}" with 3-of-5 Shamir shares!`);
+    }
+
+    async function initiateTransfer(propertyId) {
+      const buyerId = document.getElementById(`buyer-${propertyId}`).value;
+      const salePriceUsd = Number(document.getElementById(`price-${propertyId}`).value);
+      const forceTimeLock = document.getElementById(`lock-${propertyId}`)?.checked || false;
+      const res = await SD.api("/api/transfer/initiate", {
+        propertyId, sellerId: SD.activeUserId, buyerId, salePriceUsd, forceTimeLock,
+      });
+      if (!res.ok) {
+        triggerFlowAnim("BLOCKED", "IT-BFT REJECTED TRANSFER");
+        SD.showToast(`BLOCKED: ${res.error}`);
+      } else if (res.status === "PENDING_TIMELOCK") {
+        triggerFlowAnim("TIMELOCK", "OTP BURNED → 4/5 QUORUM → OPT-IN 24H LOCK");
+        SD.showToast("Transfer paused in opt-in 24h Time-Lock! Finalize or Freeze above.");
+      } else {
+        triggerFlowAnim("SUCCESS", "INSTANT ATOMIC FINALITY — SELLER REVOKED");
+        SD.showToast("Instant atomic settlement! Seller revoked & fresh Shamir shares bound to Buyer.");
+      }
+    }
+
+    async function testExOwnerSteal(propertyId) {
+      const other = SD.state.users.find(u => u.id !== SD.activeUserId);
+      const res = await SD.api("/api/transfer/initiate", {
+        propertyId, sellerId: SD.activeUserId, buyerId: other.id, salePriceUsd: 1,
+      });
+      triggerFlowAnim("BLOCKED", "EX-OWNER DENIED (0/5 VOTES)");
+      SD.showToast(res.ok ? "Unexpected!" : `DENIED! Even with a valid OTP, ${SD.activeUserId} no longer owns this deed.`);
+    }
+
+    async function finalizeTransfer(transferId) {
+      const res = await SD.api("/api/transfer/finalize", {
+        transferId,
+        approvedBy: SD.state.agent.enabled ? "Granny + Security Agent" : "Direct Owner",
+      });
+      triggerFlowAnim("SUCCESS", "ATOMIC HANDOFF COMPLETE — BUYER IN CONTROL");
+      SD.showToast(res.ok ? "Sale finalized! Seller revoked, Buyer now has 100% independent control." : res.error);
+    }
+
+    async function freezeTransfer(transferId) {
+      const res = await SD.api("/api/transfer/freeze", {
+        transferId, reason: "User/Agent triggered Emergency Freeze during 24h time-lock",
+      });
+      triggerFlowAnim("BLOCKED", "TIME-LOCK FROZEN & CANCELLED");
+      SD.showToast(res.ok ? "Transfer FROZEN & CANCELLED! Property stayed safe." : res.error);
+    }
+
+    window.renderPage = function(state) {
+      const { users, properties, pendingTransfers } = state;
+      const pendingDiv = document.getElementById("pendingContainer");
+
+      if (pendingTransfers.length > 0) {
+        pendingDiv.innerHTML = `
+          <div class="card" style="border-left:4px solid var(--warning);">
+            <h2>
+              <span>Pending High-Value Time-Locks (24h Safety Window)</span>
+              <span class="badge amber">${pendingTransfers.length} awaiting confirmation</span>
+            </h2>
+            ${pendingTransfers.map(tx => `
+              <div class="alert-card warning">
+                <div>
+                  <strong>${tx.transferId}:</strong> Sell <strong>${tx.propertyTitle}</strong> (${tx.sellerName} → ${tx.buyerName}, $${tx.salePriceUsd.toLocaleString()})
+                  <div class="muted mono" style="margin-top:3px;">OTP #${tx.otpIndexBurned} burned · ${tx.bft.approvals}/${tx.bft.totalNodes} IT-BFT quorum verified</div>
+                </div>
+                <div style="display:flex; gap:8px;">
+                  <button class="btn-success" onclick="finalizeTransfer('${tx.transferId}')">Finalize Atomic Handoff</button>
+                  <button class="btn-danger" onclick="freezeTransfer('${tx.transferId}')">Freeze / Cancel</button>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        `;
+      } else {
+        pendingDiv.innerHTML = "";
+      }
+
+      document.getElementById("propCountBadge").textContent = `${properties.length} registered`;
+      document.getElementById("propertiesList").innerHTML = properties.map(p => {
+        const isOwner = p.ownerId === SD.activeUserId;
+        const otherUsers = users.filter(u => u.id !== p.ownerId);
+        return `
+          <div class="prop-item">
+            <div class="prop-header">
+              <div>
+                <div class="prop-title">${p.title}</div>
+                <div class="muted">${p.assetType} · ${p.location} · <span class="mono">${p.id}</span></div>
+              </div>
+              <div style="text-align:right;">
+                <div style="font-weight:700; font-size:15px;">$${p.valuationUsd.toLocaleString()}</div>
+                <span class="badge ${p.status === 'ACTIVE' ? 'green' : 'amber'}">${p.status}</span>
+              </div>
+            </div>
+            <div class="muted">
+              Current Owner: <strong style="color:var(--text);">${p.ownerName}</strong> ·
+              Shamir Epoch: <span class="mono">v${p.shareEpoch}</span> ·
+              Transfers: <span class="mono">${p.transferCount}</span>
+            </div>
+            ${isOwner && p.status === "ACTIVE" ? `
+              <div class="transfer-row">
+                <span class="muted">Sell to:</span>
+                <select id="buyer-${p.id}">
+                  ${otherUsers.map(u => `<option value="${u.id}">${u.name}</option>`).join("")}
+                </select>
+                <input id="price-${p.id}" type="number" value="${p.valuationUsd}" style="width:115px;" />
+                <label class="muted" style="display:flex; align-items:center; gap:4px; cursor:pointer;" title="Optional delay for non-HFT deeds">
+                  <input id="lock-${p.id}" type="checkbox" /> 24h Lock (Opt-in)
+                </label>
+                <button class="btn-primary" onclick="initiateTransfer('${p.id}')">
+                  Instant Atomic Transfer (Burn 1 OTP)
+                </button>
+              </div>
+            ` : !isOwner ? `
+              <div class="transfer-row">
+                <span class="muted">Owned by ${p.ownerName}. You have zero cryptographic control over this deed.</span>
+                <button class="btn-warning" onclick="testExOwnerSteal('${p.id}')">Test Unauthorized Transfer</button>
+              </div>
+            ` : `
+              <div class="transfer-row">
+                <span class="muted" style="color:var(--warning);">Paused in 24h Time-Lock — Approve or Freeze above.</span>
+              </div>
+            `}
+          </div>
+        `;
+      }).join("");
+    };
+
+    function drawFlow(t) {
+      const c = document.getElementById("transferFlowCanvas");
+      if (!c) return;
+      if (c.width !== c.parentElement.clientWidth) c.width = c.parentElement.clientWidth;
+      const ctx = c.getContext("2d");
+      const W = c.width, H = c.height;
+      ctx.clearRect(0, 0, W, H);
+
+      const stages = [
+        { x: W * 0.11, label: "1. Key Card", sub: "Burn OTP #k" },
+        { x: W * 0.35, label: "2. 5× OTP+MAC", sub: "Per-Node Envelopes" },
+        { x: W * 0.63, label: "3. IT-BFT 4/5", sub: "5 Vaults Verify" },
+        { x: W * 0.89, label: "4. Atomic Deed", sub: "Revoke & Re-Key" },
+      ];
+      const cy = H * 0.5;
+
+      ctx.strokeStyle = "#25355e";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(stages[0].x, cy);
+      ctx.lineTo(stages[3].x, cy);
+      ctx.stroke();
+
+      if (flowAnim.active) {
+        flowAnim.progress = Math.min(1, flowAnim.progress + 0.014);
+        const px = stages[0].x + (stages[3].x - stages[0].x) * flowAnim.progress;
+        const color = flowAnim.outcome === "BLOCKED" ? "#ef4444" : flowAnim.outcome === "TIMELOCK" ? "#f59e0b" : "#22c55e";
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(stages[0].x, cy);
+        ctx.lineTo(px, cy);
+        ctx.stroke();
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(px, cy, 8, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        const idleX = stages[0].x + ((t * 0.06) % (stages[3].x - stages[0].x));
+        ctx.fillStyle = "rgba(34,211,238,0.45)";
+        ctx.beginPath();
+        ctx.arc(idleX, cy, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      stages.forEach(s => {
+        ctx.fillStyle = "#16213e";
+        ctx.strokeStyle = "#334b80";
+        ctx.lineWidth = 1.5;
+        const bw = Math.min(144, W * 0.21), bh = 54;
+        ctx.beginPath();
+        ctx.roundRect(s.x - bw / 2, cy - bh / 2, bw, bh, 8);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#eef2ff";
+        ctx.font = "bold 12px -apple-system, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(s.label, s.x, cy - 4);
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "11px ui-monospace, monospace";
+        ctx.fillText(s.sub, s.x, cy + 14);
+      });
+
+      requestAnimationFrame(drawFlow);
+    }
+
+    SD.init("/deeds").then(() => requestAnimationFrame(drawFlow));
+  </script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+{
+  "name": "security-agent-property-registry",
+  "version": "0.1.0",
+  "description": "First-principles P=NP-resistant private property rights registry using QRNG/TRNG One-Time Pads, Wegman-Carter MACs, Shamir Secret Sharing, IT-BFT custodians, and an optional Granny-friendly Personal Security Agent.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/protocol.test.js"
+  }
+}

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Property Ledger — Sovereign Deed</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="container">
+    <div id="app-shell"></div>
+
+    <div class="card">
+      <h2>
+        <span>Immutable Property Transfer &amp; Cryptographic Audit Ledger</span>
+        <span class="badge" id="ledgerCountBadge">0 entries</span>
+      </h2>
+      <div class="filter-pills">
+        <button id="filter-ALL" class="active" onclick="setFilter('ALL')">All Events</button>
+        <button id="filter-TRANSFERS" onclick="setFilter('TRANSFERS')">Transfers &amp; Sales</button>
+        <button id="filter-ATTACKS" onclick="setFilter('ATTACKS')">Blocked Attacks</button>
+        <button id="filter-KEYS" onclick="setFilter('KEYS')">Keys &amp; Shamir Refreshes</button>
+      </div>
+      <div id="ledgerList"></div>
+    </div>
+  </div>
+
+  <script src="/shared.js"></script>
+  <script>
+    let filter = "ALL";
+
+    function setFilter(f) {
+      filter = f;
+      ["ALL", "TRANSFERS", "ATTACKS", "KEYS"].forEach(k => {
+        document.getElementById("filter-" + k).classList.toggle("active", k === f);
+      });
+      if (SD.state) window.renderPage(SD.state);
+    }
+
+    window.renderPage = function(state) {
+      const all = state.ledger;
+      document.getElementById("ledgerCountBadge").textContent = `${all.length} entries`;
+
+      const filtered = all.filter(e => {
+        if (filter === "ALL") return true;
+        if (filter === "TRANSFERS") return ["OWNERSHIP_TRANSFERRED", "TRANSFER_TIMELOCKED", "TRANSFER_FROZEN", "PROPERTY_REGISTERED"].includes(e.type);
+        if (filter === "ATTACKS") return ["ATTACK_BLOCKED", "TRANSFER_REJECTED"].includes(e.type);
+        if (filter === "KEYS") return ["USER_PAIRED", "OTP_POOL_REFILLED", "SHAMIR_SHARES_REFRESHED"].includes(e.type);
+        return true;
+      });
+
+      document.getElementById("ledgerList").innerHTML = filtered.length
+        ? filtered.map(e => `
+          <div class="ledger-entry ${e.type}">
+            <div style="display:flex; justify-content:space-between; gap:8px; margin-bottom:4px;">
+              <span class="mono" style="font-weight:700;">#${e.seq} · ${e.type}</span>
+              <span class="muted mono">${e.entryId} · ${new Date(e.timestamp).toLocaleTimeString()}</span>
+            </div>
+            <div>${e.summary}</div>
+            <details style="margin-top:6px;">
+              <summary class="muted" style="cursor:pointer; font-size:11.5px;">Inspect cryptographic proof &amp; IT-BFT votes</summary>
+              <pre class="mono" style="margin:6px 0 0; font-size:11px; color:var(--cyan); overflow-x:auto; background:#060a14; padding:8px; border-radius:6px;">${JSON.stringify(e.details, null, 2)}</pre>
+            </details>
+          </div>
+        `).join("")
+        : `<p class="muted">No ledger entries match this filter yet.</p>`;
+    };
+
+    SD.init("/ledger");
+  </script>
+</body>
+</html>

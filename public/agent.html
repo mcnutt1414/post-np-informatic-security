@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Security Agent (Optional Sidecar) — Sovereign Deed</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="container">
+    <div id="app-shell"></div>
+
+    <!-- Sidecar Architecture Notice -->
+    <div class="card">
+      <h2>
+        <span>Optional Personal Security Agent — Independent Watchtower Sidecar</span>
+        <button id="connectAgentBtn" onclick="toggleAgentConnection()"></button>
+      </h2>
+      <p class="muted" style="margin-top:0;">
+        <strong>Not integrated out of the box.</strong> The core Property Rights Registry works 100% standalone without any AI agent. You can optionally connect this external sidecar agent for plain-English guidance, 24/7 surveillance, emergency time-lock freezes, and automated Shamir share refreshes—<strong>without ever giving the agent custody of your 100-OTP keys.</strong>
+      </p>
+      <div class="grid-3">
+        <div class="stat-box">
+          <div class="stat-label">Connection Status</div>
+          <div id="agentConnStatus" class="stat-val" style="font-size:17px;">DETACHED</div>
+          <div class="muted">Zero-custody external plugin</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Guarded Principal</div>
+          <div id="agentPrincipal" class="stat-val" style="font-size:17px;">—</div>
+          <div class="muted">Watches public ledger &amp; locks</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Key Custody Access</div>
+          <div class="stat-val" style="font-size:17px; color:var(--cyan);">ZERO KEYS</div>
+          <div class="muted">Cannot spend or forge OTPs</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live Agent Dashboard (only active when connected) -->
+    <div id="agentLivePanel"></div>
+  </div>
+
+  <script src="/shared.js"></script>
+  <script>
+    async function toggleAgentConnection() {
+      const next = !SD.state.agent.enabled;
+      await SD.api("/api/agent/toggle", { enabled: next });
+      SD.showToast(
+        next
+          ? "Connected external Personal Security Agent (Granny Guardian)!"
+          : "Disconnected Security Agent. Registry is now running 100% standalone."
+      );
+    }
+
+    async function autoDefend() {
+      const res = await SD.api("/api/agent/auto-defend", {});
+      SD.showToast(res.summary || res.error);
+    }
+
+    async function finalizeTransfer(transferId) {
+      const res = await SD.api("/api/transfer/finalize", {
+        transferId,
+        approvedBy: "Owner + External Security Agent",
+      });
+      SD.showToast(res.ok ? "Sale approved & finalized! Seller revoked, Buyer in control." : res.error);
+    }
+
+    async function freezeTransfer(transferId) {
+      const res = await SD.api("/api/transfer/freeze", {
+        transferId,
+        reason: "External Security Agent triggered Emergency Freeze during 24h time-lock",
+      });
+      SD.showToast(res.ok ? "Transfer FROZEN & CANCELLED! Property stayed safe." : res.error);
+    }
+
+    async function refillOtps() {
+      await SD.api("/api/user/refill-otp", { userId: SD.activeUserId });
+      SD.showToast("Paired a fresh 100-OTP safety ticket pack!");
+    }
+
+    window.renderPage = function(state) {
+      const { agent } = state;
+      const btn = document.getElementById("connectAgentBtn");
+      const conn = document.getElementById("agentConnStatus");
+      const princ = document.getElementById("agentPrincipal");
+
+      princ.textContent = agent.guardedUserName;
+
+      if (agent.enabled) {
+        btn.textContent = "Disconnect Security Agent";
+        btn.className = "btn-danger";
+        conn.textContent = "CONNECTED";
+        conn.style.color = "var(--success)";
+
+        const badgeCls = agent.threatLevel === "GREEN" ? "green" : agent.threatLevel === "AMBER" ? "amber" : "red";
+        document.getElementById("agentLivePanel").innerHTML = `
+          <div class="agent-banner ${agent.threatLevel}">
+            <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
+              <div>
+                <strong>Granny Guardian — Live Surveillance Feed</strong>
+                <span class="badge ${badgeCls}" style="margin-left:8px;">THREAT LEVEL: ${agent.threatLevel}</span>
+              </div>
+              <div style="display:flex; gap:8px;">
+                <button class="btn-primary" onclick="autoDefend()">Auto-Defend (Refresh Vaults)</button>
+                <button class="btn-ghost" onclick="refillOtps()">Refill 100 Tickets</button>
+              </div>
+            </div>
+            <p style="margin:10px 0 0; font-size:14.5px;">${agent.plainEnglishHeadline}</p>
+            ${agent.alerts.length ? agent.alerts.map(a => `
+              <div class="alert-card ${a.severity}">
+                <div style="flex:1; min-width:240px;">
+                  <div style="font-weight:700; font-size:13.5px;">${a.title}</div>
+                  <div style="font-size:13px; margin-top:3px;">${a.grannyText}</div>
+                  <div class="muted mono" style="margin-top:4px; font-size:11.5px;">${a.technicalText}</div>
+                </div>
+                ${a.transferId ? `
+                  <div style="display:flex; gap:8px;">
+                    <button class="btn-success" onclick="finalizeTransfer('${a.transferId}')">Approve Sale</button>
+                    <button class="btn-danger" onclick="freezeTransfer('${a.transferId}')">FREEZE IMMEDIATELY</button>
+                  </div>
+                ` : ""}
+              </div>
+            `).join("") : `
+              <div class="alert-card" style="border-color:var(--success);">
+                <div>No anomalies detected. All 5 vaults are healthy and no unauthorized transfers are pending.</div>
+              </div>
+            `}
+          </div>
+        `;
+      } else {
+        btn.textContent = "Connect Optional Security Agent";
+        btn.className = "btn-success";
+        conn.textContent = "DETACHED";
+        conn.style.color = "var(--muted)";
+
+        document.getElementById("agentLivePanel").innerHTML = `
+          <div class="card" style="text-align:center; padding:32px 20px;">
+            <div style="font-size:15px; font-weight:700; margin-bottom:6px;">Security Agent is Currently Detached</div>
+            <p class="muted" style="max-width:520px; margin:0 auto 16px;">
+              Your Property Rights Registry is operating purely on its standalone P=NP-resistant protocol (per-node OTPs + 5-vault IT-BFT). Click below if you want to attach the optional Granny Guardian watchtower for plain-English monitoring and emergency time-lock protection.
+            </p>
+            <button class="btn-success" onclick="toggleAgentConnection()">Connect Granny Guardian Sidecar</button>
+          </div>
+        `;
+      }
+    };
+
+    SD.init("/agent");
+  </script>
+</body>
+</html>

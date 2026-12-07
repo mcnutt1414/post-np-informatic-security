@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quantum Key Lab — Sovereign Deed</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="container">
+    <div id="app-shell"></div>
+
+    <div class="grid-2">
+      <!-- Quantum Photon Beam Splitter -->
+      <div class="card">
+        <h2>
+          <span>Quantum Random Number Generator (50/50 Photon Splitter)</span>
+          <button class="btn-primary" onclick="triggerQrngRefill()">Fire QRNG Refill (100 OTPs)</button>
+        </h2>
+        <p class="muted" style="margin-top:0;">
+          Single photons hit a 45° beam splitter: <strong>Transmit = 1</strong> (Detector B) or <strong>Reflect = 0</strong> (Detector A). No PRNG algorithm is used—making the 100-OTP pool unsimulatable even if P = NP.
+        </p>
+        <div class="canvas-wrap">
+          <canvas id="qrngCanvas" height="240"></canvas>
+        </div>
+        <div class="bit-stream" id="qrngBitStream">LIVE QUANTUM BITS: 0110101100101101...</div>
+      </div>
+
+      <!-- 100-OTP Per-Node Hardware Key Card -->
+      <div class="card">
+        <h2>
+          <span id="otpCardTitle">100-OTP Hardware Key Card</span>
+          <span class="badge green">5 Independent Vault Pools</span>
+        </h2>
+        <div id="otpSummary" class="muted"></div>
+        <div id="otpGrid" class="otp-grid"></div>
+        <div id="nextKeyPreview" class="mono muted" style="background:#060a14; border:1px solid var(--border); border-radius:8px; padding:10px; font-size:11.5px;"></div>
+        <div id="recentBurned" class="muted" style="margin-top:8px;"></div>
+      </div>
+    </div>
+
+    <!-- Live 100-OTP Codebook Inspector -->
+    <div class="card">
+      <h2>
+        <span>Live 100-OTP Codebook (Actual Generated Keys)</span>
+        <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+          <span class="muted">Inspect Vault:</span>
+          <select id="vaultSelect" onchange="renderOtpTable()">
+            <option value="node-zurich">Vault 1 · Zurich</option>
+            <option value="node-tokyo">Vault 2 · Tokyo</option>
+            <option value="node-toronto">Vault 3 · Toronto</option>
+            <option value="node-singapore">Vault 4 · Singapore</option>
+            <option value="node-virginia">Vault 5 · Virginia</option>
+          </select>
+          <select id="otpStatusFilter" onchange="renderOtpTable()">
+            <option value="ALL">All 100 Tickets</option>
+            <option value="READY">Ready Only</option>
+            <option value="BURNED">Burned Only</option>
+          </select>
+        </div>
+      </h2>
+      <p class="muted" style="margin-top:0;">
+        Switch between vaults above to prove that <strong>each vault holds completely different random numbers</strong> for the same Ticket #—so hacking Zurich reveals 0 bits of Tokyo's codebook.
+      </p>
+      <div style="max-height:320px; overflow-y:auto; border:1px solid var(--border); border-radius:8px; background:#060a14;">
+        <table class="brief-table" style="margin-top:0; font-size:11.5px;">
+          <thead style="position:sticky; top:0; background:var(--surface-2);">
+            <tr>
+              <th>Ticket #</th>
+              <th>Status</th>
+              <th>Wegman–Carter Slope (a)</th>
+              <th>Wegman–Carter Shift (b)</th>
+              <th>OTP XOR Pad (256B)</th>
+              <th>Burned For</th>
+            </tr>
+          </thead>
+          <tbody id="otpTableBody" class="mono"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Shamir 3-of-5 Curve & Proactive Refresh -->
+    <div class="card">
+      <h2>
+        <span>Shamir 3-of-5 Secret Sharing &amp; Proactive Share Refresh</span>
+        <button class="btn-primary" onclick="animateShamirRefresh()">Animate Proactive Share Refresh</button>
+      </h2>
+      <p class="muted" style="margin-top:0;">
+        Your deed's secret sits at <strong>f(0)</strong> (gold intercept). 5 custodians hold points <strong>x = 1..5</strong>. Proactive Refresh adds a random curve <em>g(x)</em> with <em>g(0) = 0</em>—morphing every custodian's share while keeping <strong>f(0)</strong> untouched, so old leaked shares become mathematically incompatible.
+      </p>
+      <div class="canvas-wrap">
+        <canvas id="shamirCanvas" height="230"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <script src="/shared.js"></script>
+  <script>
+    let qrngBurstFrames = 0;
+    let qrngBits = "0110101100101101010011101001011010101100";
+    let qrngPhotons = [];
+    let qrngFlashA = 0, qrngFlashB = 0;
+
+    let shamirAnim = {
+      currentCoeffs: [0.45, 0.08, -0.014],
+      targetCoeffs: [0.45, 0.08, -0.014],
+      progress: 1,
+      epochLabel: 1,
+    };
+
+    async function triggerQrngRefill() {
+      qrngBurstFrames = 95;
+      const res = await SD.api("/api/user/refill-otp", { userId: SD.activeUserId });
+      SD.showToast(`QRNG generated 5 independent 100-OTP pools! Sample a=0x${res.sampleGenerated?.aPreview}`);
+    }
+
+    async function animateShamirRefresh() {
+      shamirAnim.currentCoeffs = [...shamirAnim.targetCoeffs];
+      shamirAnim.targetCoeffs = [
+        shamirAnim.currentCoeffs[0],
+        (Math.random() - 0.5) * 0.28,
+        (Math.random() - 0.5) * 0.055,
+      ];
+      shamirAnim.progress = 0;
+      shamirAnim.epochLabel += 1;
+      if (SD.state?.properties?.length) {
+        await SD.api("/api/property/refresh", {
+          propertyId: SD.state.properties[0].id,
+          triggeredBy: "Quantum Key Lab",
+        });
+      }
+      SD.showToast("Proactive Secret Sharing complete! Old shares invalidated.");
+    }
+
+    window.renderPage = function(state) {
+      const u = state.users.find(x => x.id === SD.activeUserId) || state.users[0];
+      if (state.properties.length) shamirAnim.epochLabel = state.properties[0].shareEpoch;
+
+      document.getElementById("otpCardTitle").textContent =
+        `${u.name}'s Key Card (${u.remainingOtps}/${u.totalOtps} ready × ${u.independentVaultPools} vaults)`;
+      document.getElementById("otpSummary").textContent =
+        `Each command burns 1 index across 5 mathematically independent per-node pools (OTP-XOR encrypted + Wegman–Carter MAC).`;
+
+      let dots = "";
+      for (let i = 0; i < u.totalOtps; i++) {
+        dots += `<div class="otp-dot ${i < u.burnedOtps ? "burned" : ""}" title="OTP #${i}"></div>`;
+      }
+      document.getElementById("otpGrid").innerHTML = dots;
+
+      if (u.nextKeyPreview) {
+        const nk = u.nextKeyPreview;
+        document.getElementById("nextKeyPreview").innerHTML =
+          `NEXT UNBURNED SLICE #${nk.index} (Vault 1 of 5 preview):<br/>` +
+          `a = 0x${nk.aHex} · b = 0x${nk.bHex}<br/>` +
+          `OTP XOR Pad = 0x${nk.padHex} · Tag = (H_a(M) + b) mod (2^127 - 1)`;
+      } else {
+        document.getElementById("nextKeyPreview").textContent = "0 OTPs left — fire QRNG Refill!";
+      }
+
+      document.getElementById("recentBurned").innerHTML = u.recentBurned.length
+        ? "Recently burned: " + u.recentBurned.map(b => `<span class="mono">#${b.index}</span> (${b.burnedFor})`).join(" · ")
+        : "No OTP slices burned yet.";
+
+      renderOtpTable();
+    };
+
+    function renderOtpTable() {
+      if (!SD.state) return;
+      const u = SD.state.users.find(x => x.id === SD.activeUserId) || SD.state.users[0];
+      const vaultId = document.getElementById("vaultSelect")?.value || "node-zurich";
+      const filter = document.getElementById("otpStatusFilter")?.value || "ALL";
+      const rows = (u.otpByVault && u.otpByVault[vaultId]) || [];
+
+      const filtered = rows.filter(r => {
+        if (filter === "READY") return !r.burned;
+        if (filter === "BURNED") return r.burned;
+        return true;
+      });
+
+      document.getElementById("otpTableBody").innerHTML = filtered.length
+        ? filtered.map(r => `
+          <tr style="${r.burned ? "opacity:0.55; text-decoration:line-through;" : ""}">
+            <td><strong>#${String(r.index).padStart(2, "0")}</strong></td>
+            <td><span class="badge ${r.burned ? "red" : "green"}">${r.burned ? "BURNED" : "READY"}</span></td>
+            <td style="color:var(--cyan);">0x${r.aHex.slice(0, 14)}…</td>
+            <td style="color:var(--violet);">0x${r.bHex.slice(0, 14)}…</td>
+            <td style="color:var(--muted);">0x${r.padPreview}</td>
+            <td style="font-family:var(--sans); text-decoration:none; color:var(--muted);">${r.burnedFor || "—"}</td>
+          </tr>
+        `).join("")
+        : `<tr><td colspan="6" class="muted" style="text-align:center; padding:16px;">No tickets match this filter.</td></tr>`;
+    }
+
+    function resizeLabCanvases() {
+      ["qrngCanvas", "shamirCanvas"].forEach(id => {
+        const c = document.getElementById(id);
+        if (!c || !c.parentElement) return;
+        const w = Math.floor(c.parentElement.getBoundingClientRect().width);
+        if (w > 0 && c.width !== w) c.width = w;
+      });
+    }
+    window.addEventListener("resize", resizeLabCanvases);
+
+    function drawQrng() {
+      const c = document.getElementById("qrngCanvas");
+      if (!c || c.width === 0) return;
+      const ctx = c.getContext("2d");
+      const W = c.width, H = c.height;
+      ctx.clearRect(0, 0, W, H);
+
+      const laserX = 48, splitterX = W * 0.5, cy = H * 0.38;
+      const detBX = W - 64, detAY = H - 36;
+
+      const spawnRate = qrngBurstFrames > 0 ? 0.35 : 0.08;
+      if (qrngBurstFrames > 0) qrngBurstFrames--;
+      if (Math.random() < spawnRate) {
+        qrngPhotons.push({ x: laserX + 26, y: cy, state: "in", bit: Math.random() < 0.5 ? 0 : 1 });
+      }
+
+      ctx.strokeStyle = "rgba(34,211,238,0.18)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(laserX + 24, cy); ctx.lineTo(detBX - 24, cy);
+      ctx.moveTo(splitterX, cy); ctx.lineTo(splitterX, detAY - 18);
+      ctx.stroke();
+
+      ctx.fillStyle = "#16213e"; ctx.strokeStyle = "#22d3ee"; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.roundRect(12, cy - 22, 62, 44, 6); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#22d3ee"; ctx.font = "bold 11px ui-monospace, monospace"; ctx.textAlign = "center";
+      ctx.fillText("PHOTON", 43, cy - 3); ctx.fillText("LASER", 43, cy + 11);
+
+      ctx.strokeStyle = "#a78bfa"; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(splitterX - 24, cy - 24); ctx.lineTo(splitterX + 24, cy + 24); ctx.stroke();
+      ctx.fillStyle = "#94a3b8"; ctx.font = "11px ui-monospace, monospace";
+      ctx.fillText("50/50 BEAM SPLITTER", splitterX, cy - 34);
+
+      ctx.fillStyle = qrngFlashB > 0 ? "rgba(34,197,94,0.35)" : "#16213e";
+      ctx.strokeStyle = "#22c55e"; ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.roundRect(detBX - 36, cy - 22, 72, 44, 6); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#22c55e"; ctx.fillText("DET B = 1", detBX, cy + 4);
+
+      ctx.fillStyle = qrngFlashA > 0 ? "rgba(167,139,250,0.35)" : "#16213e";
+      ctx.strokeStyle = "#a78bfa"; ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.roundRect(splitterX - 44, detAY - 18, 88, 34, 6); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#a78bfa"; ctx.fillText("DET A = 0", splitterX, detAY + 3);
+
+      if (qrngFlashA > 0) qrngFlashA--;
+      if (qrngFlashB > 0) qrngFlashB--;
+
+      const speed = qrngBurstFrames > 0 ? 7 : 3.8;
+      qrngPhotons = qrngPhotons.filter(p => {
+        if (p.state === "in") {
+          p.x += speed;
+          if (p.x >= splitterX) { p.x = splitterX; p.state = p.bit === 1 ? "right" : "down"; }
+        } else if (p.state === "right") {
+          p.x += speed;
+          if (p.x >= detBX - 36) {
+            qrngFlashB = 8;
+            qrngBits = ("1" + qrngBits).slice(0, 32);
+            document.getElementById("qrngBitStream").textContent = "LIVE QUANTUM BITS: " + qrngBits;
+            return false;
+          }
+        } else {
+          p.y += speed;
+          if (p.y >= detAY - 18) {
+            qrngFlashA = 8;
+            qrngBits = ("0" + qrngBits).slice(0, 32);
+            document.getElementById("qrngBitStream").textContent = "LIVE QUANTUM BITS: " + qrngBits;
+            return false;
+          }
+        }
+        ctx.fillStyle = p.state === "in" ? "#22d3ee" : p.bit === 1 ? "#22c55e" : "#a78bfa";
+        ctx.beginPath(); ctx.arc(p.x, p.y, 4.5, 0, Math.PI * 2); ctx.fill();
+        return true;
+      });
+    }
+
+    function drawShamir() {
+      const c = document.getElementById("shamirCanvas");
+      if (!c || c.width === 0) return;
+      const ctx = c.getContext("2d");
+      const W = c.width, H = c.height;
+      ctx.clearRect(0, 0, W, H);
+
+      if (shamirAnim.progress < 1) shamirAnim.progress = Math.min(1, shamirAnim.progress + 0.035);
+      const ease = 1 - Math.pow(1 - shamirAnim.progress, 3);
+      const coeffs = shamirAnim.currentCoeffs.map((v, i) => v + (shamirAnim.targetCoeffs[i] - v) * ease);
+
+      const padL = 70, padR = 40, padT = 28, padB = 34;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+
+      ctx.strokeStyle = "#25355e"; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(padL, padT); ctx.lineTo(padL, H - padB); ctx.lineTo(W - padR, H - padB); ctx.stroke();
+
+      const mapX = x => padL + (x / 5.5) * plotW;
+      const evalY = x => coeffs[0] + coeffs[1] * x + coeffs[2] * x * x;
+      const mapY = y => (H - padB) - Math.max(0.08, Math.min(0.92, y)) * plotH;
+
+      ctx.strokeStyle = "#5b8cff"; ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      for (let x = 0; x <= 5.2; x += 0.05) {
+        const px = mapX(x), py = mapY(evalY(x));
+        if (x === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+
+      const sY = mapY(coeffs[0]);
+      ctx.fillStyle = "#f59e0b";
+      ctx.beginPath(); ctx.arc(mapX(0), sY, 7, 0, Math.PI * 2); ctx.fill();
+      ctx.font = "bold 11px ui-monospace, monospace"; ctx.textAlign = "left";
+      ctx.fillText("f(0) = SECRET", mapX(0) + 12, sY - 8);
+
+      const names = ["Zurich", "Tokyo", "Toronto", "Singapore", "Virginia"];
+      for (let i = 1; i <= 5; i++) {
+        const px = mapX(i), py = mapY(evalY(i));
+        ctx.fillStyle = "#22c55e";
+        ctx.beginPath(); ctx.arc(px, py, 6, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#eef2ff"; ctx.font = "11px ui-monospace, monospace"; ctx.textAlign = "center";
+        ctx.fillText(`S${i} (${names[i - 1]})`, px, py - 12);
+      }
+      ctx.fillStyle = "#94a3b8"; ctx.textAlign = "right";
+      ctx.fillText(`Share Epoch v${shamirAnim.epochLabel} · Degree 2 (3-of-5 Threshold)`, W - padR, 20);
+    }
+
+    function loop() { drawQrng(); drawShamir(); requestAnimationFrame(loop); }
+    SD.init("/quantum-lab").then(() => {
+      resizeLabCanvases();
+      requestAnimationFrame(loop);
+    });
+  </script>
+</body>
+</html>
