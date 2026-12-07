@@ -1,9 +1,9 @@
 [submodule "packages/core"]
 	path = packages/core
-	url = https://github.com/mcnutt1414/sovereign-deed-core.git
+	url = https://github.com/mcnutt1414/post-np-core.git
 [submodule "packages/agent"]
 	path = packages/agent
-	url = https://github.com/mcnutt1414/sovereign-deed-agent.git
+	url = https://github.com/mcnutt1414/post-np-agent.git
 [submodule "packages/demo"]
 	path = packages/demo
-	url = https://github.com/mcnutt1414/sovereign-deed-demo.git
+	url = https://github.com/mcnutt1414/post-np-demo.git

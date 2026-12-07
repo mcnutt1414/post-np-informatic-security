@@ -1,7 +1,7 @@
 {
-  "name": "security-agent",
+  "name": "post-np-informatic-security",
   "version": "1.0.0",
-  "description": "Umbrella workspace composing sovereign-deed-core, sovereign-deed-agent, and sovereign-deed-demo as modular Git submodules.",
+  "description": "Umbrella workspace composing post-np-core, post-np-agent, and post-np-demo for Post-NP Informatic Security.",
   "type": "module",
   "scripts": {
     "start": "node packages/demo/server.js",
