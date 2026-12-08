@@ -13,6 +13,10 @@ Every mainstream digital ownership system today—Bitcoin, Ethereum, Solana, TLS
 
 This project is an **open research proposal and interactive reference simulation** shared freely for the public good. Its goal is to explore and demonstrate what digital property rights, high-frequency tokenized markets, private messaging, and consumer custody look like when built strictly on **Information-Theoretic Security (Unconditional Security)**—primitives proven secure by probability and physics rather than computational hardness.
 
+### Read the Research Docs
+* **[Research White Paper (`docs/WHITEPAPER.md`)](docs/WHITEPAPER.md)** — Full component-by-component proofs, micro-scale everyday UX (no peer-to-peer drive swaps), macro-scale 1,000-node federated decentralization, and Blockchain vs. Visa comparison. Also available interactively at `/whitepaper` when running the demo.
+* **[Plain-English Explainer & NotebookLM Source Pack (`docs/explainer-source-pack.md`)](docs/explainer-source-pack.md)** — Zero-jargon overview designed to upload directly into NotebookLM (for Video/Audio Overviews) plus optional Veo/Flow B-roll shot prompts.
+
 ---
 
 ## Core Architecture (3 Modular Repositories)
