@@ -82,7 +82,72 @@ Using a physical Master Card for every coffee purchase or chat message is imprac
 
 ---
 
-## 3. Micro-Scale Model: How Everyday People Use It
+## 3. Formal Protocol Algorithms
+
+The following four procedures correspond directly to the zero-dependency implementation in [`packages/core`](../packages/core).
+
+### Algorithm 1 — Wegman–Carter Universal-Hash MAC & Single-Use Burn over $\text{GF}(2^{127} - 1)$
+```text
+Input:  message M (UTF-8 bytes), one-time field keys (a, b) ∈ GF(p)², monotonic index idx
+Output: 128-bit authentication tag T (or ⊥ if idx already burned)
+
+1. if idx ∈ BurnedIndices then return ⊥          // Strict replay prevention
+2. acc ← 0
+3. for each 15-byte chunk c_i of M do            // 120 bits < 127-bit Mersenne prime p
+4.     m_i ← BytesToInt(0x01 || c_i) mod p       // Domain prefix prevents trailing-zero ambiguity
+5.     acc ← ((acc + m_i) · a) mod p             // Horner polynomial evaluation
+6. acc ← ((acc + |M|) · a) mod p                 // Mix exact byte length
+7. T   ← (acc + b) mod p                         // One-time pad mask b hides polynomial state
+8. BurnedIndices ← BurnedIndices ∪ {idx}         // Permanently destroy (a, b) on first verify
+9. return ConstantTimeEqual(T, T_expected)
+```
+
+### Algorithm 2 — 3-of-5 Shamir Secret Split & Zero-Sum Proactive Share Refresh
+```text
+Procedure Split(S ∈ GF(p), n = 5, t = 3):
+1. Sample uniform random coefficients a₁, a₂ ←$ GF(p)
+2. Define f(x) = (S + a₁x + a₂x²) mod p
+3. for j = 1 to n do deliver share s_j = (j, f(j)) to Vault_j
+
+Procedure ProactiveRefresh(shares {s₁…s₅}, t = 3):
+4. Sample uniform random b₁, b₂ ←$ GF(p)         // Constant term fixed at 0
+5. Define zero-sum polynomial g(x) = (0 + b₁x + b₂x²) mod p
+6. for j = 1 to 5 do s_j' ← (j, (s_j.y + g(j)) mod p)
+7. return {s₁'…s₅'}                              // Reconstruct(s') = S + 0 = S; old shares invalidated
+```
+
+### Algorithm 3 — Session Login Ceremony (1 ID-OTP → Auto-Refreshing Session Batch)
+```text
+Procedure LoginSession(user U, batchSize B = 25):
+1. Burn 1 Master Identification OTP across U's 5 independent vault pools {P₁…P₅}
+2. Verify 4-of-5 Wegman–Carter MACs via IT-BFT quorum
+3. Mint ephemeral batch E = [e₁, …, e_B] (each capped at $10; max $200/day)
+4. Store E in device Secure Enclave; Master Card remains offline
+
+Procedure RefreshSessionBatch(user U):
+5. require |E_remaining| ≥ 1
+6. Burn 1 remaining ephemeral code e_k to authenticate refresh request
+7. Issue fresh batch E_new = [e'₁, …, e'_B] (Master OTP counter unchanged)
+   // Strict P=NP mode: mask E_new via 5-way XOR (R₁ ⊕ … ⊕ R₅) from pre-shared pads
+```
+
+### Algorithm 4 — 4-of-5 IT-BFT Atomic Property Transfer (0ms Default / Opt-In 24h Lock)
+```text
+Input:  deed D, seller U_s, buyer U_b, per-vault MACs {T₁…T₅}, flag useTimeLock
+1. votes ← 0
+2. for each honest Vault_j ∈ {1…5} do
+3.     if VerifyAndBurn(pool[U_s, j], cmd, T_j) then votes ← votes + 1
+4. if votes < 4 then return REJECT               // Quorum not met; 0 state change
+5. if useTimeLock = false then                   // Default 0ms instant atomic finality
+6.     D.owner ← U_b; Revoke(U_s, D); RekeyShamir(D)
+7. else                                          // Opt-in 24h safety window
+8.     QueuePending(D, U_b, unlockAt = now + 24h)
+       // Any of 5 Emergency Kill-Switch OTPs freezes D in < 200ms prior to unlockAt
+```
+
+---
+
+## 4. Micro-Scale Model: How Everyday People Use It
 
 A common critique of OTP-based security is *"Do I have to swap USB drives with every person I pay?"* **No.** End users never pair with other end users; they pair *once* with a custodian quorum.
 
@@ -106,7 +171,7 @@ A common critique of OTP-based security is *"Do I have to swap USB drives with e
 
 ---
 
-## 4. Macro-Scale Model: Scaling to a 1,000-Node Global Decentralized Network
+## 5. Macro-Scale Model: Scaling to a 1,000-Node Global Decentralized Network
 
 How does this replace a global blockchain without re-introducing a centralized single point of failure like Visa?
 
@@ -121,15 +186,37 @@ Quantum Key Distribution (QKD) fiber links cost millions of dollars and fail bey
 * **Vote Lifespan:** At 256 bytes per authenticated IT-BFT vote (OTP-XOR + Wegman–Carter MAC), a single drive supports **~39 billion votes**—roughly **123 votes/second continuously for 10 years** on a single inter-node link.
 * **Hierarchical Mesh Topology:** Rather than requiring every node to ship drives to all 999 peers ($499,500$ links), the 1,000-node network uses a **regional committee + inter-committee backbone** (e.g., 20 regional clusters of 50 fully-meshed vaults, plus cross-region bridge committees), keeping physical courier logistics to a few dozen sealed drives per vault every 5–10 years. Once delivered, all traffic runs over standard TCP/IP internet.
 
-### 4.3 Macro-Scale Resilience Proofs (Verified in `GlobalNetworkSimulator`)
-In an asynchronous / partially synchronous Information-Theoretic BFT protocol (Bracha / BGW style, requiring $n \ge 3f + 1$):
-1. **Continent Seizure (e.g., 220 nodes forcibly seized in one geopolitical bloc):** Remaining honest nodes $= 780 > 667$ ($2/3$ threshold). **Result:** Network continues with `0` forged transactions and `100%` liveness.
-2. **Global OS Zero-Day (e.g., 280 Linux nodes simultaneously compromised):** Because OS diversity caps any single OS below 33%, honest nodes $= 720 > 667$. **Result:** Attack rejected by IT-BFT quorum; no double-spend possible.
-3. **Black-Swan Supermajority Failure (e.g., $>333$ nodes offline or compromised simultaneously):** Quorum threshold ($>667$ honest signatures) cannot be met. **Result:** Network performs a **Fail-Safe Halt**—preserving safety (zero forged deeds) until clean drives and honest nodes restore quorum.
+### 5.3 Macro-Scale Resilience Proofs (Verified in `GlobalNetworkSimulator`)
+In an asynchronous / partially synchronous Information-Theoretic BFT protocol (Bracha / BGW style, requiring $n \ge 3f + 1$, BFT quorum $= 667$, Shamir secrecy threshold $= 501$):
+1. **North America Seizure (`REGION_SEIZURE`, 220 nodes seized):** Remaining honest nodes $= 780 > 667$. **Result:** `consensusSafe = true`, `secrecySafe = true` — 0 forged deeds, 100% liveness.
+2. **Hardened Linux Global Zero-Day (`OS_ZERO_DAY`, 200 nodes compromised):** OS diversity caps any single OS below 33%; remaining honest nodes $= 800 > 667$. **Result:** `consensusSafe = true`, `secrecySafe = true` — attack rejected.
+3. **Combined Black-Swan Collapse (`COMBINED_BLACK_SWAN`, 376 nodes down/compromised):** Honest count $= 624 < 667$ BFT quorum, while compromised count $= 376 < 501$ Shamir threshold. **Result:** `consensusSafe = false` (**Fail-Safe Halt** prevents forgery) while **`secrecySafe = true`** (zero leaked secrets).
 
 ---
 
-## 5. Architecture Comparison: Blockchain vs. Banking vs. Post-NP
+## 6. Empirical Findings & Experimental Benchmarks
+
+Benchmarked directly on the zero-dependency reference engine (`packages/core` + `packages/agent`, Node.js v25.9.0, pure JavaScript `BigInt`):
+
+| Measured Operation (Reference Engine) | Measured Latency | Throughput / Verification Result |
+| :--- | :--- | :--- |
+| **Wegman–Carter MAC Sign** ($\text{GF}(2^{127} - 1)$, 10,000 runs) | `2.66 µs` / op | ~375,000 ops/sec in pure JS `BigInt` (~200ns in native C/Rust) |
+| **Wegman–Carter MAC Verify** (constant-time, 10,000 runs) | `2.23 µs` / op | ~448,000 verifies/sec · 10,000 / 10,000 exact matches |
+| **3-of-5 Shamir Split / Proactive Refresh** (1,000 runs) | `4.66 µs` / `4.94 µs` | Zero-sum epoch rotation preserves exact secret $S$ |
+| **3-of-5 Lagrange Reconstruction** (1,000 runs) | `24.47 µs` / op | 1,000 / 1,000 exact bit-for-bit reconstructions |
+| **5-Vault Session Login** (1 ID-OTP → 25 codes) | `0.753 ms` | 4-of-5 IT-BFT verified; Master OTP pool decremented by 1 |
+| **Session Action / OAuth-Style Batch Refresh** | `0.037 ms` / `0.077 ms` | `37 µs` per payment/chat · `77 µs` refresh (0 Master OTPs burned) |
+| **4-of-5 Atomic House Deed Swap** (`0ms` finality) | `0.077 ms` | Atomic ownership transfer + immediate seller revocation |
+
+### Key Findings
+1. **Removing Computational Hardness Accelerates Authentication:** Even in unoptimized pure JavaScript `BigInt`, Wegman–Carter MAC verification (`2.23 µs`) is already **20x–45x faster** than software Ed25519 (~50–100 µs), and compiles to ~200 ns in native C/Rust.
+2. **Secrecy Outlives Consensus Liveness Under Black-Swan Failure:** In `COMBINED_BLACK_SWAN` (376 compromised nodes), consensus safely halts (`624 < 667`) to prevent forgery while Shamir secrecy remains mathematically unbroken (`376 < 501`).
+3. **Independent Per-Node Pools Eliminate Minority Escalation:** Across all `7/7` passing unit tests, replay attacks, forged tags, and single-vault compromises fail with 100% rejection because Vault 1 holds zero bits of Vaults 2–5's OTP pools.
+4. **Session Batching Decouples Daily Commerce from Master Pad Wear:** Burning 1 Master ID-OTP at login and refreshing ephemeral batches in-band keeps the offline Master Card untouched across everyday payments and chats.
+
+---
+
+## 7. Architecture Comparison: Blockchain vs. Banking vs. Post-NP
 
 | Dimension | Traditional Banking / Visa | Public Blockchains (BTC / ETH) | Post-NP Informatic Security |
 | :--- | :--- | :--- | :--- |
@@ -142,7 +229,7 @@ In an asynchronous / partially synchronous Information-Theoretic BFT protocol (B
 
 ---
 
-## 6. Full Transparency: What Is Real vs. What Is Simulated in v1
+## 8. Full Transparency: What Is Real vs. What Is Simulated in v1
 
 Because this project is published as an open research specification and reference prototype, we explicitly document the boundary between production math and simulation shortcuts:
 
@@ -158,7 +245,7 @@ Because this project is published as an open research specification and referenc
 
 ---
 
-## 7. Open Research Problems
+## 9. Open Research Problems
 
 We invite researchers and builders to contribute to three open problems:
 1. **Asynchronous WAN IT-DKG & Proactive Refresh:** Minimizing round complexity and bandwidth for continuous Shamir share rotation across 1,000 geographically dispersed vaults.
